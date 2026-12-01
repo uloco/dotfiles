@@ -46,6 +46,54 @@ local function import_range(buf)
 	end
 end
 
+-- Whether the import block contains git changes, errors or warnings.
+local function imports_have_issues(buf)
+	local first, last = import_range(buf)
+	if not first then
+		return false
+	end
+	for _, hunk in ipairs(require("gitsigns").get_hunks(buf) or {}) do
+		local from, count = hunk.added.start, hunk.added.count
+		-- pure deletions are anchored to the line above, which may precede the block
+		local to = count == 0 and from + 1 or from + count - 1
+		if from <= last and to >= first then
+			return true
+		end
+	end
+	for _, d in ipairs(vim.diagnostic.get(buf, { severity = { min = vim.diagnostic.severity.WARN } })) do
+		if d.lnum < last and (d.end_lnum or d.lnum) + 1 >= first then
+			return true
+		end
+	end
+	return false
+end
+
+local function should_fold_imports(buf)
+	return fold_imports_enabled(buf) and #conflict_rows(buf) == 0 and not imports_have_issues(buf)
+end
+
+-- Hunks and diagnostics arrive after the imports are folded. Only reveal when issues first
+-- appear, so manually closing the fold sticks.
+local function reveal_import_issues(buf)
+	if not vim.api.nvim_buf_is_loaded(buf) then
+		return
+	end
+	local wins = vim.fn.win_findbuf(buf)
+	if #wins == 0 then
+		return
+	end
+	local issues = imports_have_issues(buf)
+	if issues and not vim.b[buf].import_issues_revealed then
+		local first, last = import_range(buf)
+		for _, win in ipairs(wins) do
+			vim.api.nvim_win_call(win, function()
+				vim.cmd(("silent! %d,%dfoldopen!"):format(first, last))
+			end)
+		end
+	end
+	vim.b[buf].import_issues_revealed = issues
+end
+
 -- Open or close the import fold in the current window.
 local function apply_fold_imports(state)
 	local first, last = import_range(vim.api.nvim_get_current_buf())
@@ -82,7 +130,7 @@ return {
 		kinds.default = nil
 		setmetatable(kinds, {
 			__index = function()
-				if not fold_imports_enabled() or #conflict_rows(0) > 0 then
+				if not should_fold_imports(0) then
 					return {}
 				end
 				return { "imports" }
@@ -100,6 +148,21 @@ return {
 			end,
 		})
 
+		vim.api.nvim_create_autocmd({ "DiagnosticChanged", "BufWinEnter" }, {
+			callback = function(args)
+				reveal_import_issues(args.buf)
+			end,
+		})
+		vim.api.nvim_create_autocmd("User", {
+			pattern = "GitSignsUpdate",
+			callback = function(args)
+				-- HEAD updates carry no buffer
+				if args.data and args.data.buffer then
+					reveal_import_issues(args.data.buffer)
+				end
+			end,
+		})
+
 		-- Fold imports before the first redraw; ufo folds async (flicker) but keeps manual closed folds.
 		vim.api.nvim_create_autocmd("BufWinEnter", {
 			pattern = { "*.ts", "*.tsx" },
@@ -110,7 +173,7 @@ return {
 					vim.cmd("silent! normal! zE")
 					return
 				end
-				if not fold_imports_enabled(buf) or #conflict_rows(buf) > 0 then
+				if not should_fold_imports(buf) then
 					return
 				end
 				-- once per window per buffer lifetime (folds are window-local; :bdelete resets)
