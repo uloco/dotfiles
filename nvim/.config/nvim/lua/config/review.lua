@@ -175,6 +175,18 @@ local function resolve(file, root)
 	return real(vim.fn.fnamemodify(file, ":p"))
 end
 
+---@param file string
+---@param line? integer
+---@return review.Comment?
+local function find_at(file, line)
+	sync()
+	for _, c in ipairs(M.comments) do
+		if c.file == file and c.line and line and line >= c.line and line <= (c.end_line or c.line) then
+			return c
+		end
+	end
+end
+
 --- Ask for a comment on a location and store it.
 ---@param loc {file: string, line?: integer, end_line?: integer}
 ---@param comment? review.Comment existing comment to edit
@@ -186,9 +198,36 @@ function M.add(loc, comment)
 			end_line = loc.end_line,
 			code = loc.line and read_lines(loc.file, loc.line, loc.end_line or loc.line) or {},
 		}
-	vim.ui.input({ prompt = "Comment on " .. label(c), default = c.text }, function(text)
-		text = text and vim.trim(text) or ""
+	vim.ui.input({
+		prompt = "Comment on " .. label(c),
+		default = c.text,
+		-- Snacks.input only: <esc> cancels straight from insert mode, <A-e> goes to normal mode
+		-- (the global insert <A-e> is taken by minuet)
+		win = {
+			keys = {
+				i_esc = { "<esc>", { "cmp_close", "cancel" }, mode = "i", expr = true },
+				i_alt_e = { "<A-e>", "stopinsert", mode = "i" },
+			},
+		},
+	}, function(text)
+		if not text then
+			return -- cancelled
+		end
+		text = vim.trim(text)
 		if text == "" then
+			-- saving an existing comment empty removes it
+			for i, other in ipairs(M.comments) do
+				if other == comment then
+					table.remove(M.comments, i)
+					changed()
+					vim.notify(
+						("%s removed (%d pending)"):format(label(c), #M.comments),
+						vim.log.levels.INFO,
+						{ title = "Review comment" }
+					)
+					break
+				end
+			end
 			return
 		end
 		c.text = text
@@ -207,15 +246,40 @@ function M.add_here()
 		vim.notify("Not a file buffer", vim.log.levels.WARN, { title = "Review comment" })
 		return
 	end
+	file = real(file)
 	local first, last = vim.fn.line("."), vim.fn.line(".")
+	local existing ---@type review.Comment?
 	if vim.fn.mode():match("^[vV\22]") then
 		first, last = vim.fn.line("v"), vim.fn.line(".")
 		if first > last then
 			first, last = last, first
 		end
 		vim.api.nvim_feedkeys(vim.keycode("<Esc>"), "nx", false)
+	else
+		existing = find_at(file, first)
 	end
-	M.add({ file = real(file), line = first, end_line = last })
+	M.add({ file = file, line = first, end_line = last }, existing)
+end
+
+--- Remove the comment on the cursor line of the current buffer.
+function M.remove_here()
+	local comment = find_at(real(vim.api.nvim_buf_get_name(0)), vim.fn.line("."))
+	if not comment then
+		vim.notify("No review comment on this line", vim.log.levels.WARN, { title = "Review comment" })
+		return
+	end
+	for i, c in ipairs(M.comments) do
+		if c == comment then
+			table.remove(M.comments, i)
+			break
+		end
+	end
+	changed()
+	vim.notify(
+		("%s removed (%d pending)"):format(label(comment), #M.comments),
+		vim.log.levels.INFO,
+		{ title = "Review comment" }
+	)
 end
 
 --- Comment key inside the lazygit terminal.
@@ -239,7 +303,7 @@ function M.from_lazygit(file, line, root)
 		if commenting then
 			-- terminal mode has to be fully left first, otherwise the input float opens in normal mode
 			vim.defer_fn(function()
-				M.add(loc)
+				M.add(loc, find_at(loc.file, loc.line))
 			end, 30)
 			return
 		end

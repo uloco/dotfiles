@@ -101,7 +101,7 @@ return {
 			desc = "Sidekick Select Prompt",
 		},
 		{
-			"<leader>ai",
+			"<leader>ac",
 			function()
 				require("config.review").add_here()
 			end,
@@ -109,7 +109,7 @@ return {
 			desc = "Add Review Comment",
 		},
 		{
-			"<leader>ac",
+			"<leader>lc",
 			function()
 				require("config.review").list()
 			end,
@@ -131,6 +131,13 @@ return {
 		},
 		{
 			"<leader>ax",
+			function()
+				require("config.review").remove_here()
+			end,
+			desc = "Remove Review Comment",
+		},
+		{
+			"<leader>aX",
 			function()
 				require("sidekick.nes").clear()
 			end,
