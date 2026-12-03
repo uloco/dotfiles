@@ -10,6 +10,7 @@ local M = {}
 ---@field end_line? integer
 ---@field code string[]
 ---@field text string
+---@field mark? {buf: integer, id: integer} extmark tracking the lines while the buffer is loaded
 
 ---@type review.Comment[]
 M.comments = {}
@@ -23,12 +24,119 @@ local function now()
 	return vim.uv.hrtime() / 1e6
 end
 
+local ns = vim.api.nvim_create_namespace("review_comments")
+local ICON = "󰅺"
+local HL = "CopilotSuggestion"
+
+---@param path string
+local function real(path)
+	return vim.uv.fs_realpath(path) or path
+end
+
+---@param file string
+---@return integer? buf loaded buffer showing the file
+local function find_buf(file)
+	for _, buf in ipairs(vim.api.nvim_list_bufs()) do
+		if vim.api.nvim_buf_is_loaded(buf) and vim.bo[buf].buftype == "" then
+			local name = vim.api.nvim_buf_get_name(buf)
+			if name ~= "" and real(name) == file then
+				return buf
+			end
+		end
+	end
+end
+
+--- Take over line numbers from the extmarks, which follow edits in the buffer.
+local function sync()
+	for _, c in ipairs(M.comments) do
+		local mark = c.mark
+		if mark and vim.api.nvim_buf_is_loaded(mark.buf) then
+			local ok, pos = pcall(vim.api.nvim_buf_get_extmark_by_id, mark.buf, ns, mark.id, { details = true })
+			if ok and pos[1] then
+				c.line = pos[1] + 1
+				if c.end_line then
+					c.end_line = math.max(c.line, (pos[3].end_row or pos[1]) + 1)
+				end
+				c.code = vim.api.nvim_buf_get_lines(mark.buf, c.line - 1, c.end_line or c.line, false)
+			end
+		end
+	end
+end
+
+--- Show every comment in its buffer: sign on the lines, text below them.
+local function render()
+	for _, buf in ipairs(vim.api.nvim_list_bufs()) do
+		if vim.api.nvim_buf_is_loaded(buf) then
+			vim.api.nvim_buf_clear_namespace(buf, ns, 0, -1)
+		end
+	end
+	for _, c in ipairs(M.comments) do
+		c.mark = nil
+		local buf = c.line and find_buf(c.file)
+		if buf then
+			local count = vim.api.nvim_buf_line_count(buf)
+			local first = math.min(c.line, count)
+			local last = math.min(math.max(c.end_line or first, first), count)
+			local id = vim.api.nvim_buf_set_extmark(buf, ns, first - 1, 0, {
+				end_row = last - 1,
+				sign_text = ICON,
+				sign_hl_group = HL,
+				priority = 20,
+			})
+			local indent = vim.api.nvim_buf_call(buf, function()
+				return vim.fn.indent(last)
+			end)
+			vim.api.nvim_buf_set_extmark(buf, ns, last - 1, 0, {
+				virt_lines = { { { (" "):rep(indent) .. ICON .. " " .. c.text, HL } } },
+			})
+			c.mark = { buf = buf, id = id }
+		end
+	end
+end
+
 local function changed()
+	sync()
+	render()
 	local ok, lualine = pcall(require, "lualine")
 	if ok then
 		lualine.refresh()
 	end
 end
+
+local group = vim.api.nvim_create_augroup("review_comments", { clear = true })
+vim.api.nvim_create_autocmd({ "TextChanged", "InsertLeave" }, {
+	group = group,
+	callback = sync,
+})
+-- (re)loading a buffer drops its extmarks
+vim.api.nvim_create_autocmd("BufReadPost", {
+	group = group,
+	callback = function(ev)
+		if #M.comments == 0 then
+			return
+		end
+		local lines = vim.api.nvim_buf_get_lines(ev.buf, 0, -1, false)
+		local file = real(vim.api.nvim_buf_get_name(ev.buf))
+		for _, c in ipairs(M.comments) do
+			if c.mark and c.mark.buf == ev.buf then
+				c.mark = nil
+			end
+			-- the file may have changed on disk: move to the nearest line with the commented code
+			local want = c.code[1]
+			if c.file == file and c.line and want and want:match("%S") and lines[c.line] ~= want then
+				for d = 1, #lines do
+					local to = lines[c.line - d] == want and c.line - d or lines[c.line + d] == want and c.line + d
+					if to then
+						c.end_line = c.end_line and c.end_line + to - c.line
+						c.line = to
+						break
+					end
+				end
+			end
+		end
+		vim.schedule(render)
+	end,
+})
 
 ---@param c review.Comment
 local function label(c)
@@ -47,8 +155,8 @@ end
 ---@param last integer
 ---@return string[]
 local function read_lines(path, first, last)
-	local buf = vim.fn.bufnr(path)
-	if buf ~= -1 and vim.api.nvim_buf_is_loaded(buf) then
+	local buf = find_buf(path)
+	if buf then
 		return vim.api.nvim_buf_get_lines(buf, first - 1, last, false)
 	end
 	local ok, lines = pcall(vim.fn.readfile, path, "", last)
@@ -61,10 +169,10 @@ local function resolve(file, root)
 	if file:sub(1, 1) ~= "/" and root and root ~= "" then
 		local path = root .. "/" .. file
 		if vim.uv.fs_stat(path) then
-			return path
+			return real(path)
 		end
 	end
-	return vim.fn.fnamemodify(file, ":p")
+	return real(vim.fn.fnamemodify(file, ":p"))
 end
 
 --- Ask for a comment on a location and store it.
@@ -107,7 +215,7 @@ function M.add_here()
 		end
 		vim.api.nvim_feedkeys(vim.keycode("<Esc>"), "nx", false)
 	end
-	M.add({ file = file, line = first, end_line = last })
+	M.add({ file = real(file), line = first, end_line = last })
 end
 
 --- Comment key inside the lazygit terminal.
@@ -145,6 +253,7 @@ end
 
 ---@return string[]
 function M.format()
+	sync()
 	local n = #M.comments
 	local lines = {
 		("I reviewed your changes and left %d comment%s. Please address each one."):format(n, n == 1 and "" or "s"),
@@ -186,6 +295,7 @@ function M.list()
 		vim.notify("No review comments", vim.log.levels.INFO, { title = "Review comment" })
 		return
 	end
+	sync()
 	local items = {}
 	for i, c in ipairs(M.comments) do
 		items[i] = {
@@ -237,7 +347,7 @@ end
 
 --- Statusline component.
 function M.status()
-	return #M.comments > 0 and ("󰅺 " .. #M.comments) or ""
+	return #M.comments > 0 and (ICON .. " " .. #M.comments) or ""
 end
 
 return M
