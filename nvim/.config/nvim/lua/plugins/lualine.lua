@@ -30,7 +30,13 @@ return {
 			lualine_a = { "mode" },
 			lualine_b = { "branch" },
 			lualine_c = { "grapple_tags" },
-			lualine_x = { { "copilot", show_colors = true }, "filetype" },
+			lualine_x = {
+				function()
+					return require("config.review").status()
+				end,
+				{ "copilot", show_colors = true },
+				"filetype",
+			},
 			lualine_y = { "lsp_status", "progress" },
 			lualine_z = { "location" },
 		},

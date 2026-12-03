@@ -172,7 +172,17 @@ return {
 					winhighlight = "Normal:Normal",
 				},
 				-- lazygit needs <esc>; leave terminal mode with <A-e> like everywhere else
-				keys = { term_normal = false },
+				keys = {
+					term_normal = false,
+					review_comment = {
+						"<A-c>",
+						function()
+							require("config.review").comment_in_lazygit()
+						end,
+						mode = "t",
+						desc = "Review comment on selected line",
+					},
+				},
 			},
 		},
 	},

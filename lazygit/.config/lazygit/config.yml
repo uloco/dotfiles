@@ -1,9 +1,12 @@
 os:
   # The preset only suspends lazygit for the editor when it runs outside Neovim ($NVIM unset)
   editPreset: "nvim-remote"
-  # Inside Neovim: leave terminal mode, hide (not quit) the lazygit float via Snacks, then open the file
-  edit: '[ -z "$NVIM" ] && (nvim -- {{filename}}) || (f={{filename}}; nvim --server "$NVIM" --remote-send "<C-\><C-n>:lua Snacks.lazygit()<CR>:edit $f<CR>")'
-  editAtLine: '[ -z "$NVIM" ] && (nvim +{{line}} -- {{filename}}) || (f={{filename}}; nvim --server "$NVIM" --remote-send "<C-\><C-n>:lua Snacks.lazygit()<CR>:edit +{{line}} $f<CR>")'
+  # Inside Neovim: hand the file to config.review, which hides (not quits) the lazygit float and
+  # opens the file, or takes a review comment on it. Single quotes are doubled for the Vim string.
+  edit: >-
+    [ -z "$NVIM" ] && (nvim -- {{filename}}) || (f={{filename}}; q="'"; nvim --server "$NVIM" --remote-expr "v:lua.require'config.review'.from_lazygit('${f//$q/$q$q}', 0, '${PWD//$q/$q$q}')")
+  editAtLine: >-
+    [ -z "$NVIM" ] && (nvim +{{line}} -- {{filename}}) || (f={{filename}}; q="'"; nvim --server "$NVIM" --remote-expr "v:lua.require'config.review'.from_lazygit('${f//$q/$q$q}', {{line}}, '${PWD//$q/$q$q}')")
   openDirInEditor: '[ -z "$NVIM" ] && (nvim -- {{dir}}) || (d={{dir}}; nvim --server "$NVIM" --remote-send "<C-\><C-n>:lua Snacks.lazygit()<CR>:edit $d<CR>")'
 gui:
   showFileTree: false
