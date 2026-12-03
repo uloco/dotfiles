@@ -83,7 +83,7 @@
           "mcp-remote@latest",
           "https://gitlab.boxine.de/api/v4/mcp"
         ],
-        "disabled": true
+        "disabled": false
       },
       "configcat": {
         "type": "local",
@@ -97,7 +97,12 @@
       "figma": {
         "type": "remote",
         "url": "https://mcp.figma.com/mcp",
-        "disabled": true
+        "disabled": false
+      },
+      "amplitude": {
+        "type": "remote",
+        "url": "https://mcp.eu.amplitude.com/mcp",
+        "disabled": false
       },
       "bitrise": {
         "type": "local",
@@ -109,7 +114,7 @@
           "--header",
           "Authorization: Bearer {env:BITRISE_TOKEN}"
         ],
-        "disabled": true
+        "disabled": false
       },
       "sentry": {
         "type": "local",
@@ -136,7 +141,7 @@
       "metro-mcp": {
         "type": "local",
         "command": ["npx", "-y", "metro-mcp"],
-        "disabled": true
+        "disabled": false
       },
       "chrome-devtools": {
         "type": "local",
