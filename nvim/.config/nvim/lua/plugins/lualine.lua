@@ -32,7 +32,7 @@ return {
 			lualine_c = { "grapple_tags" },
 			lualine_x = {
 				function()
-					return require("config.review").status()
+					return require("aside").status()
 				end,
 				{ "copilot", show_colors = true },
 				"filetype",

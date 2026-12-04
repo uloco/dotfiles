@@ -177,7 +177,7 @@ return {
 					review_comment = {
 						"<A-c>",
 						function()
-							require("config.review").comment_in_lazygit()
+							require("aside.lazygit").comment()
 						end,
 						mode = "t",
 						desc = "Review comment on selected line",

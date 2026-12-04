@@ -101,40 +101,11 @@ return {
 			desc = "Sidekick Select Prompt",
 		},
 		{
-			"<leader>ac",
-			function()
-				require("config.review").add_here()
-			end,
-			mode = { "n", "x" },
-			desc = "Add Review Comment",
-		},
-		{
-			"<leader>lc",
-			function()
-				require("config.review").list()
-			end,
-			desc = "List Review Comments",
-		},
-		{
-			"<leader>ar",
-			function()
-				require("config.review").send()
-			end,
-			desc = "Send Review Comments to CLI",
-		},
-		{
 			"<leader>an",
 			function()
 				require("sidekick.nes").toggle()
 			end,
 			desc = "Toggle NES",
-		},
-		{
-			"<leader>ax",
-			function()
-				require("config.review").remove_here()
-			end,
-			desc = "Remove Review Comment",
 		},
 		{
 			"<leader>aX",
